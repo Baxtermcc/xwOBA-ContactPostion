@@ -1,0 +1,187 @@
+---
+title: "Understanding more about hitting"
+subtitle: "Baseball Fall Season Statistics: Final Report"
+author: "Baxter McCarthy"
+date: today
+format:
+  pdf:
+    toc: true
+    number-sections: true
+    colorlinks: true
+    fig-pos: "H"
+editor: visual
+execute:
+  echo: false
+  warning: false
+  message: false
+bibliography: references.bib
+#@sfig-eda
+---
+
+```{python}
+#| label: setup
+#| include: false
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import Normalize
+from matplotlib.lines import Line2D
+from matplotlib.patches import Polygon
+import numpy as np
+from sklearn.preprocessing import MinMaxScaler
+from sklearn.model_selection import train_test_split
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.metrics import confusion_matrix
+from sklearn.metrics import classification_report
+from sklearn.model_selection import GroupShuffleSplit
+```
+
+# Abstract
+
+*In 150--250 words, summarize your question, data, methods, main findings, and key takeaway. Write this last.*
+
+This paper looks at two projects to get a better understanding of how to get the best version of a hitter. The first part of the project looks a where a batter makes contact with each batted ball, and what that contact looks like (velocity but also direction). It uses CSV data to translate numbers into categorical and grouped data to look at a full Fall season of swings by 6 players. The charts allows a player to look at where they make their best contact, and how they adapt their approach in the batters box. The second project was to look at what a players actual metrics looked like compared with their expected metrics on similar batted ball data. It uses KNN to compare batted ball data for exit velocity and launch angle to it's 10 nearest results to assign it a value based on past results. By looking at the data a coach is able to understand what the player is capable of based on analytics alone, it can tell a story of a player who is underperforming their results and who should be able to turn their season around.
+
+# Introduction
+
+## Background and Motivation
+
+*Describe the sport, league, or setting. Why does this question matter to fans, teams, analysts, or athletes?*
+
+Working within Baseball Analytics involves a lot of separate numbers so useful and some that are just white noise to many my goal was to work through that white noise and create two separate projects based on what happens when a hitter makes contact. First I wanted to look at how they make that contact, are they in front of home plate or behind, are they making contact closer to their bodies or farther away. Looking at which of these options replicated the best results to change approach. The second question was about the quality of contact made, baseball is a sport of luck and many variables the goal of every team should be to limit those random variables to keep as much control in our hands as possible. If we look at what we expect that hit to do based on similar contact we can estimate if counting stats should improve or decline.
+
+## Research Question(s)
+
+*State the questions that you worked on for your team*
+
+How can I measure quality of contact and that tell a hitter or coach how repeatable it is?
+
+# Data
+
+## Source and Collection
+
+*Where did the data come from? Who collected it, over what time period, and how? Describe the unit of observation (ex. player-season, team-game).*
+
+The data I used was all of the Trackman data from intersquad and other scrimmages during the Fall 2026 season [@uconn-trackman-data]. I used player-season data. The data is collected by Trackamn and uploaded on one CSV with data for each pitch thrown.
+
+## Variables
+
+*Describe the key variables: names, units, and meaning.*
+
+| Variable | Description | Type |
+|----------------------|-------------------------------|-------------------|
+| ab_results | Grouped each at bat by the result, broken down by hits and outs | Categorical |
+| batted_balls_playername | Gets the important tracking data for each ball put in play, by the 6 players we the most AB's | Numeric |
+| Pull_Air% | Gets the % of batted balls put in the air to the pull side | Numeric |
+| avg_ContactPositionX/Y/Z | Got the depth of contact on all 3 planes for each hitter | Numeric |
+| weights | Used the MLB weights to multiply the result by to calculate xwOBA | Numeric |
+| except_contact_value_by_batter | Calculates the values used for the numerator in the wOBA calculation. | Numeric |
+| xwOBA | Calculated value for xwOBA | Numeric |
+| wOBA | Calculated value for wOBA | Numeric |
+
+## Data Cleaning
+
+*Describe how you handled missing values, outliers, duplicates, and any filtering or recoding. Justify your decisions.*
+
+The biggest part of the project for me was breaking the mass of columns into grouping by individual hitter. So every calculated column was grouped by batter. In my Contact_Position calculation I dropped all the NA value from any of the values need to create pull% or contact graphs. This allowed me to only look at where contact was actually made and properly tracked. I also filtered to only include the top 6 from the fall rankings, each of these hitters had more than 48 at bats, allowing there to be a larger sample size to look at.
+
+For my xwOBA/wOBA model I created 4 new categorical variables to allow me to get the numerator and denominator of the data. I created a new data frame that takes in all the calculated variables. To create the expected value calculation I made sure that the columns were full in order to calculate.
+
+# Exploratory Data Analysis
+
+*Describe patterns, distributions, and relationships you see before modeling. Every figure and table should be referenced and interpreted in the text.*
+
+I used the Fall 2026 UConn TrackMan Data to look at where contact was made, how contact varied based on exit velocity, and batted-ball direction. [@trackman-glossary].
+
+![Figure 1](images/ContactPostion_andEV.png){width="330"}
+
+Figure 1 shows the contact location for six hitters. Each point is a batted ball, with color showing exit velocity and marker shape showing the direction of the hit. Wheter that be pull, hit up the middle, or to the opposite field. I used the same axis limit and color scale for all six graphs to directly compare them.
+
+![Figure 2](images/ExitSpeedvLAplot.jpg){width="334"}
+
+Figure 2 shows how the actual outcomes vary across exit velocities and launch angles. We can see a cluster at around 30 degree launch angle, and over 100mph exit velocity. Around that same location we also see a large amount of doubles at lower launch angles. Towards the bottom left we see a trend of sacrifices and fielders choices which make sense based on them being softly hit ground balls. This model is to help understand the rang of possible outcomes by batted ball.
+
+# Methods
+
+*Describe your statistical approach and why it suits your question and data. Include the model or test, key assumptions, and how you will check them.*
+
+With my two different projects I used two separate statistical methods.
+
+For my contact position and depth of contact model, it was mainly used mean and cut off values to create the metrics used in the graph made. For the pull% calculation I used sum and count methods to get the percents. The other method used was the average distance from contact position, which just used the mean minus the value to create their distances from average.
+
+The xwOBA and wOBA model used weights to add a weighted total to each count of the play result in order to transform them to be able to do the calculation. I used MLB' definition of xwOBA as the basis for my own k-nearest neighbors model [@mlb-xwoba]. For the xwOBA model I used KNN or k-nearest neighbors plot, I used this based on the hit_type and the exit speed and launch angle of the hit as my features. I broke it down with an 80/20 split for testing and training and shuffled it by looking at the 10 closest in comparison to predict the expected contacted value. I added the weights to create the final prediction before using the numerator and denominator given by the formula to calculate it by batter and take the top 6 batters with the most AB's.
+
+## Assumptions and Diagnostics
+
+*List the assumptions and how you assessed them (ex. residual plots, Q-Q plots, independence considerations).*
+
+**Contact Position and batted-ball direction:**
+
+Consistent Measurment: I assumed that Trackman unit recorded the contact position using the same units, origin, and axis orientation across every pitch thrown. I verified that the home plate overlay is the same for each hitter with the same axis limits. I also screened the data for an unusually extreme contact positions and found none.
+
+Direction Labels: I classified batted ball direction using bearing and handiness of the hitter. I will check that these numbers match up with what is expected, near cutoff angles especially.
+
+![Table 1](images/Screenshot%202026-12-08%20at%2011.18.40%20AM.png){width="433"}
+
+Contact Sample: The plot uses balls with the complete set of measurements required. I compared the number of plotted balls with the number of eligible batted balls for each hitter to ensure that no hitters lost a large share. Table 1 shows that the contact plots retained 274 of 394 eligible batted balls (93.5%). Retention ranged from 88.2% for Rob Rispole to 96.1% for George Slauson, therefore the plot cover most eligible contact for each hitter.
+
+**xwOBA and xwOBA:**
+
+Training + test split: I split the data by GameID so all batted balls from a game stay together. I fitted the scalar using only the training data then applied the scalar to the test.
+
+Comparable batted balls have similar outcomes: The model assumes that balls hit with similar exit velocities and launch angles have similar outcome probabilities. I compared and predicted observed contact values on the same 171 batted balls the model did not see when being trained.
+
+![Figure 3](xwOBAcalculation_calibration.jpg){width="213"}
+
+xwOBA calibration: In Figure 3, the two lowest prediction groups were close to the dashed line, where predicted and observed values are equal. The largest gap occurred in the highest prediction group, where mean predicted wOBA was about 0.92 and mean observed wOBA was 0.74. The model overestimated contact value the most in this group.
+
+Consistent scoring + PA's: I will verify that the walk and sac fly flags identify the correct outcomes.
+
+# Results
+
+*Discuss whether the assumptions appear reasonable and what you did if they did not.*
+
+Contact Postion by hitter:
+
+In Figure 1, we see that across the six hitters depth and position of contact varied based on both handiness and within handiness. For Evan Menzel we see his contact position is mainly inside of his left handed swing while also being out towards the back of home plate. Compared with Bryce Detwiler who caught the ball out before the cross of home plate and in the middle of the plate resulting in where he did the majority of his damage.
+
+xwOBA and wOBA:
+
+![Table 2](images/Screenshot%202026-12-08%20at%2012.10.30%20PM.png){width="257"}
+
+Table 2 compares actual and expected offensives production across 18 hitters using wOBA(weighted on base averages), covering 265 eligible plate appearances and 171 scored batted balls. Across the team the mean wOBA was 0.401 compared with mean xwOBA of 0.425 a gap of 24 wOBA points. On contact (x/wOBAcon) the mean wOBAcon was 0.416 compared with the expected mean of 0.457 leaving a gap of 41 points. Indivdual results varied but players like Bryce Detwiler recorded a 0.858 wOBAcon and a 0.687 wOBA which overshot his expected stats by 251 points and 188 points respectively.
+
+# Discussion
+
+## Summary of Findings
+
+Contact position:
+
+In the Contact position graph we see the varied nature of individuals swings, which can help them be coached on different levels based on their own swing path. It showed where hitters did the most damage, while also telling a story of where that contact went in the field. A hitter like Rob Rispoli caught the ball in front of the plate, but if he catches it too far inside it results in weaker contact and increased opposite field rate. When he makes contact on the outer half of the plate we increased exit velocities to the pull side allowing which based on his Pull Air % can lead to better power.
+
+xwOBA and wOBA:
+
+With the model estimating higher offensive production than what we saw produced, and the gap was even larger when only looking at contact values. This can help to understand players that are underperforming and overperfoming what their slash numbers should look like. A player like Chris Cancel had a 0.296 wOBA with only a 0.159 wOBAcon, he underperformed his wOBA by almost 100 points and his xwOBAcon by over 170 points. Someone like Cam Righi who slighlty overperformed his expected metrics by around 70 points on both contact and general wOBA.
+
+## Limitations and Challenges
+
+*Discuss data quality, confounding, sample size, generalizability, and any assumption violations. Be honest and specific.*
+
+The main problem with that analysis I did is that the numbers are all from practice and scrimmages played at only one ballpark against teammates. Since it is only one Fall of data there is an aspect of not having a huge amount of data in the models. Ballpark factors are also real in baseball so that can play a role in sum of the numbers and how certain hitters looked.
+
+## Future Work
+
+*Suggest how the analysis could be extended or improved.*
+
+I would like to continue to add more years to the model so that it has more data points to look at based on the nearest neighbors. I would also like to look at what I am using to predict the xwOBA and see if there are any other variables that may help. I also used the MLB weights and would have to look at an expanded data base on college baseball data if I wanted to adjust the weights.
+
+# Conclusion
+
+*A few sentences that restate the main takeaway for a general audience.*
+
+The main purpose of my two projects was to understand how reproducible results are by player and to be better able to understand where those results come from. Baseball is a sport built on getting a little bit lucky, this analysis allows us to better look at players numbers and temper expectations or anticipate a rebound based on the under the hood numbers. Looking at depth of contact can help a player understand what types of pitch location and types they should target in their approach, and how to repeat their best swings.
+
+# References
+
+::: {#refs}
+:::
